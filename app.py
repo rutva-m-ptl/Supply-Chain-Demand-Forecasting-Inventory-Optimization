@@ -5,8 +5,17 @@ import plotly.express as px
 import plotly.graph_objects as go
 from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
-from xgboost import XGBRegressor
-from sklearn.metrics import mean_absolute_percentage_error, mean_squared_error
+from xgboost import XGBRegressor, XGBClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    mean_absolute_percentage_error,
+    mean_squared_error,
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score
+)
 
 # -----------------------------------------------------------------------------
 # 1. PAGE CONFIGURATION & CUSTOM STYLING
@@ -53,8 +62,47 @@ except FileNotFoundError as e:
     st.error(f"Required processed dataset not found: {e}. Run the data preparation notebooks first.")
     st.stop()
 
+# Ensure stockout_risk target exists for live ML training
+if "stockout_risk" not in df.columns:
+    df["stockout_risk"] = np.where(df["stock_levels"] < (df["daily_demand"] * 2.5 + 15), 1, 0)
+
 # -----------------------------------------------------------------------------
-# 3. SIDEBAR CONTROLS & GLOBAL FILTERS
+# 3. LIVE MACHINE LEARNING MODEL TRAINING (CACHED)
+# -----------------------------------------------------------------------------
+@st.cache_resource
+def train_stockout_models(data):
+    features = [
+        "price", "availability", "number_of_products_sold", "stock_levels",
+        "supplier_lead_time", "order_quantities", "shipping_times", "defect_rates"
+    ]
+    X = data[features]
+    y = data["stockout_risk"]
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, random_state=42)
+
+    rf = RandomForestClassifier(n_estimators=100, random_state=42)
+    rf.fit(X_train, y_train)
+    rf_preds = rf.predict(X_test)
+
+    xgb = XGBClassifier(n_estimators=100, learning_rate=0.05, max_depth=3, random_state=42)
+    xgb.fit(X_train, y_train)
+    xgb_preds = xgb.predict(X_test)
+
+    metrics = {
+        "rf_acc": accuracy_score(y_test, rf_preds) * 100,
+        "rf_prec": precision_score(y_test, rf_preds) * 100,
+        "rf_rec": recall_score(y_test, rf_preds) * 100,
+        "rf_f1": f1_score(y_test, rf_preds) * 100,
+        "xgb_acc": accuracy_score(y_test, xgb_preds) * 100,
+        "xgb_prec": precision_score(y_test, xgb_preds) * 100,
+        "xgb_rec": recall_score(y_test, xgb_preds) * 100,
+        "xgb_f1": f1_score(y_test, xgb_preds) * 100,
+    }
+    return rf, xgb, features, metrics
+
+rf_model, xgb_model, ml_features, ml_metrics = train_stockout_models(df)
+
+# -----------------------------------------------------------------------------
+# 4. SIDEBAR CONTROLS & GLOBAL FILTERS
 # -----------------------------------------------------------------------------
 st.sidebar.title("Control Panel")
 st.sidebar.markdown("Filter operational scope across all modules.")
@@ -121,7 +169,7 @@ filtered_df["dynamic_reorder_status"] = np.where(
 )
 
 # -----------------------------------------------------------------------------
-# 4. HEADER & EXECUTIVE KPI SUMMARY
+# 5. HEADER & EXECUTIVE KPI SUMMARY
 # -----------------------------------------------------------------------------
 st.title("Supply Chain Analytics & Inventory Optimization")
 st.caption("End-to-End Demand Forecasting, Stockout Risk Modeling, and Supplier Scorecard")
@@ -144,7 +192,7 @@ kpi5.metric("Immediate Reorders", f"{reorder_count} SKUs", f"Avg Defect: {avg_de
 st.markdown("---")
 
 # -----------------------------------------------------------------------------
-# 5. NAVIGATION TABS
+# 6. NAVIGATION TABS
 # -----------------------------------------------------------------------------
 tab_overview, tab_forecast, tab_inventory, tab_supplier = st.tabs([
     "Executive Overview",
@@ -344,6 +392,69 @@ with tab_inventory:
         )
         st.plotly_chart(fig_gap, use_container_width=True)
 
+    # Machine Learning Classification Diagnostics & Live Simulator
+    st.markdown("---")
+    st.subheader("Stockout Classification Model Performance & Live Simulator")
+
+    m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+    m_col1.metric("Random Forest Accuracy", f"{ml_metrics['rf_acc']:.1f}%", f"F1-Score: {ml_metrics['rf_f1']:.1f}%")
+    m_col2.metric("Random Forest Precision", f"{ml_metrics['rf_prec']:.1f}%", f"Recall: {ml_metrics['rf_rec']:.1f}%")
+    m_col3.metric("XGBoost Accuracy", f"{ml_metrics['xgb_acc']:.1f}%", f"F1-Score: {ml_metrics['xgb_f1']:.1f}%")
+    m_col4.metric("XGBoost Precision", f"{ml_metrics['xgb_prec']:.1f}%", f"Recall: {ml_metrics['xgb_rec']:.1f}%")
+
+    diag_col1, diag_col2 = st.columns([1.2, 1])
+
+    with diag_col1:
+        imp_df = pd.DataFrame({
+            "Feature": ml_features,
+            "Importance": rf_model.feature_importances_
+        }).sort_values("Importance", ascending=True)
+
+        fig_imp = px.bar(
+            imp_df,
+            x="Importance",
+            y="Feature",
+            orientation="h",
+            title="Random Forest Feature Importance",
+            color_discrete_sequence=["#1f4e78"]
+        )
+        fig_imp.update_layout(
+            xaxis_title="Relative Importance",
+            yaxis_title="Feature",
+            height=340,
+            margin=dict(l=20, r=20, t=45, b=20)
+        )
+        st.plotly_chart(fig_imp, use_container_width=True)
+
+    with diag_col2:
+        st.markdown("**Interactive SKU Stockout Risk Simulator**")
+        st.caption("Adjust operational parameters below to test real-time stockout risk classification.")
+
+        sim_stock = st.number_input("Current Stock Level (Units)", min_value=0, max_value=200, value=25)
+        sim_sold = st.number_input("30-Day Units Sold", min_value=1, max_value=1500, value=600)
+        sim_lead = st.number_input("Supplier Lead Time (Days)", min_value=1, max_value=60, value=18)
+        sim_defect = st.number_input("Defect Rate (%)", min_value=0.0, max_value=10.0, value=2.5, step=0.1)
+
+        sample_input = pd.DataFrame([{
+            "price": df["price"].mean(),
+            "availability": df["availability"].mean(),
+            "number_of_products_sold": sim_sold,
+            "stock_levels": sim_stock,
+            "supplier_lead_time": sim_lead,
+            "order_quantities": df["order_quantities"].mean(),
+            "shipping_times": df["shipping_times"].mean(),
+            "defect_rates": sim_defect
+        }])
+
+        pred_class = rf_model.predict(sample_input)[0]
+        pred_prob = rf_model.predict_proba(sample_input)[0][1] * 100
+
+        if pred_class == 1:
+            st.error(f"Classification Result: HIGH STOCKOUT RISK ({pred_prob:.1f}% risk probability)")
+        else:
+            st.success(f"Classification Result: LOW STOCKOUT RISK ({pred_prob:.1f}% risk probability)")
+
+    st.markdown("---")
     st.subheader("Actionable Replenishment Schedule")
     status_filter = st.radio(
         "Filter Replenishment Table:",
