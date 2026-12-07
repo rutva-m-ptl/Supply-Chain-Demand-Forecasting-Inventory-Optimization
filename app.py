@@ -172,7 +172,7 @@ filtered_df["dynamic_reorder_status"] = np.where(
 # 5. HEADER & EXECUTIVE KPI SUMMARY
 # -----------------------------------------------------------------------------
 st.title("Supply Chain Analytics & Inventory Optimization")
-st.caption("End-to-End Demand Forecasting, Stockout Risk Modeling, and Supplier Scorecard")
+st.caption("End-to-End Demand Forecasting, Stockout Risk Modeling, and Supplier Scorecard (INR)")
 
 kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
 
@@ -183,8 +183,8 @@ high_risk_count = int(filtered_df["predicted_stockout_risk"].sum())
 reorder_count = int((filtered_df["dynamic_reorder_status"] == "Reorder Required").sum())
 avg_defect = filtered_df["defect_rates"].mean()
 
-kpi1.metric("Total Revenue", f"${total_rev:,.2f}")
-kpi2.metric("Net Margin", f"${total_profit:,.2f}", f"{margin_pct:.1f}% Margin")
+kpi1.metric("Total Revenue", f"₹{total_rev:,.2f}")
+kpi2.metric("Net Margin", f"₹{total_profit:,.2f}", f"{margin_pct:.1f}% Margin")
 kpi3.metric("Units Sold", f"{filtered_df['number_of_products_sold'].sum():,}")
 kpi4.metric("High Stockout Risk SKUs", f"{high_risk_count} / {len(filtered_df)}")
 kpi5.metric("Immediate Reorders", f"{reorder_count} SKUs", f"Avg Defect: {avg_defect:.2f}%")
@@ -222,7 +222,7 @@ with tab_overview:
             title="Revenue vs. Operational Costs by Product Category",
             barmode="group",
             xaxis_title="Product Category",
-            yaxis_title="Amount ($)",
+            yaxis_title="Amount (₹)",
             height=380,
             margin=dict(l=20, r=20, t=45, b=20)
         )
@@ -239,12 +239,12 @@ with tab_overview:
             x="Revenue",
             y="location",
             orientation="h",
-            text_auto="$.2s",
+            text_auto="₹.2s",
             title="Revenue Contribution by Location",
             color_discrete_sequence=["#2e6b9e"]
         )
         fig_loc.update_layout(
-            xaxis_title="Revenue ($)",
+            xaxis_title="Revenue (₹)",
             yaxis_title="Location",
             height=380,
             margin=dict(l=20, r=20, t=45, b=20)
@@ -526,7 +526,7 @@ with tab_supplier:
             size="total_revenue",
             color="supplier_name",
             hover_name="supplier_name",
-            title="Lead Time vs. Defect Rate (Bubble Size = Total Revenue)",
+            title="Lead Time vs. Defect Rate (Bubble Size = Total Revenue in ₹)",
             labels={
                 "avg_lead_time": "Average Lead Time (Days)",
                 "avg_defect_rate": "Average Defect Rate (%)"
@@ -554,11 +554,11 @@ with tab_supplier:
             carrier_df,
             x="shipping_carriers",
             y="Avg_Shipping_Cost",
-            text_auto="$.2f",
+            text_auto="₹.2f",
             title="Average Shipping Cost by Carrier",
             color_discrete_sequence=["#1f4e78"]
         )
-        fig_car.update_layout(xaxis_title="Shipping Carrier", yaxis_title="Avg Cost ($)", height=320)
+        fig_car.update_layout(xaxis_title="Shipping Carrier", yaxis_title="Avg Cost (₹)", height=320)
         st.plotly_chart(fig_car, use_container_width=True)
 
     with l2:
@@ -570,9 +570,9 @@ with tab_supplier:
             mode_df,
             x="transportation_modes",
             y="Total_Costs",
-            text_auto="$.2s",
+            text_auto="₹.2s",
             title="Total Logistics Costs by Transportation Mode",
             color_discrete_sequence=["#2e6b9e"]
         )
-        fig_mode.update_layout(xaxis_title="Transportation Mode", yaxis_title="Total Cost ($)", height=320)
+        fig_mode.update_layout(xaxis_title="Transportation Mode", yaxis_title="Total Cost (₹)", height=320)
         st.plotly_chart(fig_mode, use_container_width=True)
